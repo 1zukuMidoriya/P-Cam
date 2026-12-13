@@ -1,0 +1,69 @@
+# Builds an unsigned Argent.ipa on a GitHub-hosted Mac with Xcode 26.
+# Sideload the result with Sideloadly or AltStore: they sign it with your Apple ID at install time.
+name: Build IPA
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Select newest Xcode 26
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          [ -n "$XCODE" ] || XCODE=/Applications/Xcode.app
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          xcodebuild -showsdks | grep -i iphoneos
+
+      - name: Build (unsigned, Release, device)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Argent.xcodeproj \
+            -target Argent \
+            -configuration Release \
+            -sdk iphoneos \
+            -quiet \
+            SYMROOT="$PWD/build" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            2>&1 | tee build.log
+
+      - name: List compile errors
+        if: failure()
+        run: |
+          echo "::group::Unique errors"
+          grep -E "error:" build.log | sort -u | head -300 || true
+          echo "::endgroup::"
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: build-log
+          path: build.log
+          if-no-files-found: ignore
+
+      - name: Package .ipa
+        run: |
+          APP=build/Release-iphoneos/Argent.app
+          test -d "$APP"
+          echo "Bundle contents:"; ls -la "$APP"
+          mkdir -p ipa/Payload
+          cp -R "$APP" ipa/Payload/
+          (cd ipa && zip -qry ../Argent-unsigned.ipa Payload)
+          ls -la Argent-unsigned.ipa
+
+      - name: Upload .ipa
+        uses: actions/upload-artifact@v5
+        with:
+          name: Argent-ipa
+          path: Argent-unsigned.ipa
+          if-no-files-found: error

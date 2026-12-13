@@ -1,0 +1,5 @@
+version: 1
+bundleID: com.example.Argent
+product: Argent
+infoPath: Config/Info-xtool.plist
+iconPath: Argent/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png
